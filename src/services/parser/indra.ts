@@ -1,4 +1,5 @@
 import { NovelParser, ContentError, cleanText, findCoverUrl, detectLanguage } from "./base";
+import { decodeHtmlEntities } from "@/services/html";
 import { AccessError } from "@/services/access";
 import { sanitizeToXhtml, assertChapterContent } from "@/services/content";
 import { cleanChapterElement, stripBoilerplateXhtml } from "@/services/clean";
@@ -77,10 +78,11 @@ export class IndraParser extends NovelParser {
     let malformed = false;
     const add = (link: string, title: string, access: ParserChapter["access"]) => {
       const href = chapterUrl(link, base);
-      if (!href || !cleanText(title)) { malformed = true; return; }
+      const name = cleanText(title);
+      if (!href || !name) { malformed = true; return; }
       const identity = href.replace(/\/$/, "");
       if (seen.has(identity)) return;
-      seen.add(identity); chapters.push({ url: href, title: cleanText(title), orderIndex: chapters.length, access });
+      seen.add(identity); chapters.push({ url: href, title: name, orderIndex: chapters.length, access });
     };
     if (data) {
       for (const value of data) {
@@ -88,7 +90,7 @@ export class IndraParser extends NovelParser {
         const entry = value as Record<string, unknown>;
         const vip = entry.vip;
         const access = vip === 0 || vip === "0" ? "free" : vip === 1 || vip === "1" ? "paid" : "unknown";
-        add(typeof entry.link === "string" ? entry.link : "", typeof entry.title === "string" ? entry.title : "", access);
+        add(typeof entry.link === "string" ? entry.link : "", typeof entry.title === "string" ? decodeHtmlEntities(entry.title) : "", access);
       }
     } else {
       const links = Array.from(doc.querySelectorAll("#chapter-list-container .chapter-item-wrapper a[href], #chapter-list-container a.chap-item, li.wp-manga-chapter a:not([title])"));

@@ -24,3 +24,10 @@ export function inertHtml(html: string): string {
 export function parseHtml(html: string): Document {
   return new DOMParser().parseFromString(inertHtml(html), "text/html");
 }
+
+/** Decodes entities in plain text without treating literal angle brackets as markup. */
+export function decodeHtmlEntities(text: string): string {
+  if (!/&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]+);/i.test(text)) return text;
+  const escaped = text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return parseHtml(`<body>${escaped}</body>`).body.textContent ?? text;
+}

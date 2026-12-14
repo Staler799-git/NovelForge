@@ -199,3 +199,14 @@ describe("ověření alternativních verzí na vzorku", () => {
     expect(r.message).toMatch(/na sebe nesedí/);
   });
 });
+
+it("Indra používá číslo kapitoly ze slugu a nepovažuje číslo podčásti za kapitolu", () => {
+  const base = "https://indratranslations.com/the-academys-sashimi-sword-master";
+  const result = analyzeLogical([
+    { url: `${base}/sashimi-chapter-130-right-1/`, title: "Chapter 130" },
+    { url: `${base}/sashimi-chapter-131-right-2/`, title: "Chapter 131" },
+    { url: `${base}/?chapter=chapter-132-right-3`, title: "Chapter 132" },
+    { url: `${base}/sashimi-chapter-133-swordmaster-1/`, title: "Chapter 133" },
+  ]);
+  expect(result).toMatchObject({ uniqueCount: 4, uncertain: [], orderByNumber: true });
+});

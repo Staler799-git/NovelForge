@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { DownloadControls } from "@/components/DownloadControls";
 import { useParams, useNavigate } from "react-router-dom";
 import { db } from "@/services/db";
+import { decodeHtmlEntities } from "@/services/html";
 import { downloadManager } from "@/services/downloader";
 import { pickCoverFromGallery } from "@/services/cover";
 import { projectStore } from "@/store";
@@ -236,7 +237,7 @@ export function ProjectDetail() {
         <ProgressBar value={pct} className="mt-5" />
         <div className="mt-2 flex justify-between gap-3 text-xs text-white/50">
           <span className="flex-shrink-0">{downloaded} / {total} kapitol ({pct} %)</span>
-          <span className="truncate">{current ? `Aktuálně: ${current.title}` : ""}</span>
+          <span className="truncate">{current ? `Aktuálně: ${decodeHtmlEntities(current.title)}` : ""}</span>
         </div>
       </Card>
 
@@ -288,7 +289,7 @@ export function ProjectDetail() {
           <div className="border border-red-500/20 rounded-xl bg-red-500/5 divide-y divide-white/5 max-h-[320px] overflow-y-auto">
             {failedList.slice(0, 100).map((c) => (
               <div key={c.id} className="p-3">
-                <div className="text-white text-sm truncate">{c.orderIndex + 1}. {c.title}</div>
+                <div className="text-white text-sm truncate">{c.orderIndex + 1}. {decodeHtmlEntities(c.title)}</div>
                 <div className="text-red-400 text-xs">{c.errorMessage ?? "Neznámá chyba"}</div>
               </div>
             ))}
@@ -390,7 +391,7 @@ export function ProjectDetail() {
         {chapters.slice(0, visible).map((c) => (
           <div key={c.id} className="p-3 flex items-center gap-3">
             <span className="w-10 text-right text-white/40 text-xs flex-shrink-0">{c.orderIndex + 1}.</span>
-            <span className={`flex-1 min-w-0 text-sm truncate ${c.excluded ? "text-white/40 line-through" : "text-white"}`}>{c.title}</span>
+            <span className={`flex-1 min-w-0 text-sm truncate ${c.excluded ? "text-white/40 line-through" : "text-white"}`}>{decodeHtmlEntities(c.title)}</span>
             <Badge variant={c.excluded ? "muted" : c.status === "downloaded" ? "ok" : c.status === "failed" ? "bad" : "muted"}>
               {c.excluded ? "Vyřazeno" : c.status === "downloaded" ? "Hotovo" : c.status === "failed" ? "Chyba" : "Čeká"}
             </Badge>

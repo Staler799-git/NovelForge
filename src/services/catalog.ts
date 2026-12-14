@@ -248,13 +248,21 @@ export interface UrlNumber {
 /** Pořadové číslo kapitoly z adresy: …_001.html, …/chapter-12, …/123.html */
 export function urlChapterNumber(url: string): UrlNumber {
   let path = url;
+  let indraSlug: string | null = null;
   try {
-    path = new URL(url).pathname;
+    const parsed = new URL(url);
+    path = parsed.pathname;
+    if (/^(?:www\.)?indratranslations\.com$/i.test(parsed.hostname)) {
+      indraSlug = parsed.searchParams.get("chapter") ?? path.replace(/\/+$/, "").split("/").pop() ?? null;
+    }
   } catch {
     /* relativní nebo neplatná adresa – použije se celá */
   }
   const last = path.replace(/\/+$/, "").split("/").pop() ?? "";
-  const m =
+  // Indra ends multi-part slugs with a subsection number, e.g. chapter-130-right-1.
+  const indraNumber = indraSlug?.match(/(?:^|-)chapter-(\d{1,6})(?=-|$)/i);
+  if (indraSlug !== null && !indraNumber) return { num: null, raw: null, padded: false };
+  const m = indraNumber ??
     last.match(/[_-](\d{1,6})(?:\.[a-z0-9]{2,5})?$/i) ??
     last.match(/^(?:chapter|chap|ch|c|ep|episode)[-_]?(\d{1,6})(?:\.[a-z0-9]{2,5})?$/i) ??
     last.match(/^(\d{1,6})(?:\.[a-z0-9]{2,5})?$/i);

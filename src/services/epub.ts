@@ -1,4 +1,4 @@
-import { parseHtml } from "./html";
+import { decodeHtmlEntities, parseHtml } from "./html";
 import JSZip from "jszip";
 import { db } from "./db";
 import { storage } from "@/services/storage";
@@ -159,6 +159,18 @@ export interface EpubNote {
   translations?: string[];
 }
 
+interface EpubVolume {
+  range: string;
+}
+
+export interface ExportedEpub {
+  path: string;
+  size: number;
+  missing: string[];
+  chapterCount: number;
+  suspicious: string[];
+}
+
 function noteLines(note: EpubNote | undefined): string[] {
   const lines: string[] = [];
   if (note?.incomplete) lines.push(`Neúplná kniha: obsahuje ${note.incomplete.included} z ${note.incomplete.total} kapitol.`);
@@ -186,8 +198,8 @@ ${lines.map((l) => `    <p>${esc(l)}</p>`).join("\n")}
 </html>`;
 }
 
-function opf(project: Project, lang: string, chapters: EpubChapter[], cover: CoverRef | null, modified: string, note?: EpubNote): string {
-  const uid = `urn:uuid:${project.id}`;
+function opf(project: Project, lang: string, chapters: EpubChapter[], cover: CoverRef | null, modified: string, note: EpubNote | undefined, identifier: string): string {
+  const uid = `urn:uuid:${identifier}`;
   const manifest: string[] = [];
   const spine: string[] = [];
 
@@ -274,6 +286,7 @@ export async function buildEpubDetailed(
   coverMime = "image/jpeg",
   onProgress?: (done: number, total: number) => void,
   note?: EpubNote,
+  identifier = project.id,
 ): Promise<EpubBuildResult> {
   const zip = new JSZip();
   const lang = normalizeLanguage(project.language, "en");
@@ -290,7 +303,8 @@ export async function buildEpubDetailed(
   }
   zip.file("OEBPS/styles.css", STYLES_CSS);
 
-  const ordered = chapters.slice().sort((a, b) => a.orderIndex - b.orderIndex);
+  const ordered = chapters.slice().sort((a, b) => a.orderIndex - b.orderIndex)
+    .map((chapter) => ({ ...chapter, title: decodeHtmlEntities(chapter.title) }));
   const included: EpubChapter[] = [];
   const missing: string[] = [];
   const suspicious: string[] = [];
@@ -324,7 +338,7 @@ export async function buildEpubDetailed(
   // Počet v poznámce o neúplnosti odpovídá kapitolám, které v knize opravdu jsou.
   const finalNote: EpubNote | undefined = note ? { ...note, incomplete: note.incomplete ? { ...note.incomplete, included: included.length } : undefined } : undefined;
   if (noteLines(finalNote).length) zip.file("OEBPS/notice.xhtml", noticeXhtml(project, lang, noteLines(finalNote)));
-  zip.file("OEBPS/content.opf", opf(project, lang, included, cover, modified, finalNote));
+  zip.file("OEBPS/content.opf", opf(project, lang, included, cover, modified, finalNote, identifier));
 
   const data = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE", mimeType: "application/epub+zip" });
   return { data, missing, chapterCount: included.length, suspicious };
@@ -346,16 +360,19 @@ export async function generateEpub(
   coverMime = "image/jpeg",
   onProgress?: (done: number, total: number) => void,
   note?: EpubNote,
-): Promise<{ path: string; size: number; missing: string[]; chapterCount: number; suspicious: string[] }> {
+  volume?: EpubVolume,
+): Promise<ExportedEpub> {
   await storage.init();
-  const built = await buildEpubDetailed(project, chapters, coverBase64, coverMime, onProgress, note);
-  const fileName = `${safeName(project.title)}-${project.id.slice(0, 8)}.epub`;
+  const built = await buildEpubDetailed(project, chapters, coverBase64, coverMime, onProgress, note,
+    volume ? globalThis.crypto.randomUUID() : project.id);
+  const suffix = volume ? `-${volume.range}` : "";
+  const fileName = `${safeName(project.title)}-${project.id.slice(0, 8)}${suffix}.epub`;
   const path = storage.epubPath(fileName);
   // BINÁRNÍ zápis. Dřív se base64 zapisoval s Encoding.UTF8, takže soubor
   // .epub obsahoval base64 text a žádná čtečka ho neotevřela.
   await storage.writeBinary(path, bytesToBase64(built.data));
   const size = await storage.fileSize(path);
-  await db.updateProject(project.id, { epubPath: path });
+  if (!volume) await db.updateProject(project.id, { epubPath: path });
   return { path, size: size ?? built.data.byteLength, missing: built.missing, chapterCount: built.chapterCount, suspicious: built.suspicious };
 }
 

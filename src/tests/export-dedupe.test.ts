@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("@capacitor/camera", () => ({ Camera: {}, CameraResultType: {}, CameraSource: {} }));
-import { dedupeByContent } from "@/pages/EpubExport";
+import { dedupeByContent, selectVolumes } from "@/pages/EpubExport";
 
 describe("vynechání duplicitního obsahu při exportu", () => {
   it("vynechá jen kapitoly se shodným otiskem obsahu a zachová pořadí", () => {
@@ -24,5 +24,31 @@ describe("vynechání duplicitního obsahu při exportu", () => {
       { orderIndex: 1, checksum: "2222222222222222", title: "Chapter 1" },
     ]);
     expect(out).toHaveLength(2);
+  });
+});
+
+describe("export svazků", () => {
+  const chapters = Array.from({ length: 300 }, (_, orderIndex) => ({ orderIndex }));
+
+  it.each([
+    ["range", "1-110, 111-218, 219-300"],
+    ["sizes", "110, 108, 82"],
+  ] as const)("režim %s zachová celé pořadí při různých délkách svazků", (mode, input) => {
+    const volumes = selectVolumes(chapters, mode, 50, input, 300);
+    expect(volumes.map(({ chapters }) => chapters.length)).toEqual([110, 108, 82]);
+    expect(volumes.flatMap(({ chapters }) => chapters)).toEqual(chapters);
+  });
+
+  it("chybějící stažená položka neposune hranice vlastních rozsahů", () => {
+    const volumes = selectVolumes(chapters.filter(({ orderIndex }) => orderIndex !== 1), "range", 50, "1-2, 3-4", 300);
+    expect(volumes.map(({ chapters }) => chapters.map(({ orderIndex }) => orderIndex))).toEqual([[0], [2, 3]]);
+  });
+
+  it.each(["1-110, 110-300", "1-110, invalid", "1-301"])("odmítne neplatný rozsah %s", (input) => {
+    expect(() => selectVolumes(chapters, "range", 50, input, 300)).toThrow();
+  });
+
+  it("odmítne počty přesahující stažené kapitoly", () => {
+    expect(() => selectVolumes(chapters, "sizes", 50, "110, 108, 83", 300)).toThrow(/Zbývá 82/);
   });
 });
