@@ -173,7 +173,7 @@ export class GenericNovelParser extends NovelParser {
     const warnings = paginated
       ? ["Seznam kapitol je na webu rozdělen na více stránek. Obecný parser načetl jen první z nich – katalog není kompletní."]
       : ["Tento web nemá vlastní parser: seznam kapitol byl načten z jedné stránky a jeho úplnost nelze ověřit. Zkontrolujte počet kapitol."];
-    return { chapters, pagesLoaded: 1, complete: !paginated, aborted: false, warnings };
+    return { chapters, pagesLoaded: 1, complete: false, completeness: paginated ? "incomplete" : "unverified", aborted: false, warnings };
   }
 
   private async readList(url: string, opts?: FetchOptions): Promise<{ chapters: ParserChapter[]; paginated: boolean }> {

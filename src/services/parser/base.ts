@@ -100,7 +100,7 @@ export abstract class NovelParser {
   async fetchCatalog(url: string, opts?: FetchOptions): Promise<CatalogResult> {
     const chapters = await this.fetchChapterList(url, opts);
     opts?.onProgress?.({ pagesLoaded: 1, pagesTotal: 1, chaptersFound: chapters.length });
-    return { chapters, pagesLoaded: 1, complete: true, aborted: false, warnings: [] };
+    return { chapters, pagesLoaded: 1, complete: false, completeness: "unverified", aborted: false, warnings: [] };
   }
 
   /**

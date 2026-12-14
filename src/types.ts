@@ -24,6 +24,7 @@ export interface NovelMetadata {
   coverUrl?: string;
   sourceUrl: string;
   sourceDomain?: string;
+  sourceName?: string;
   /** Počet kapitol, který uvádí sám web (pokud ho stránka obsahuje). */
   declaredChapters?: number;
 }
@@ -63,6 +64,7 @@ export interface Project {
   description?: string;
   sourceUrl: string;
   sourceDomain?: string;
+  sourceName?: string;
   coverPath?: string;
   totalChapters: number;
   downloadedChapters: number;
@@ -102,6 +104,8 @@ export interface DownloadResult {
 }
 
 export interface ParserChapter {
+  /** Veřejný / placený katalogový údaj, nikoli ověření práv účtu. */
+  access?: "free" | "paid" | "unknown";
   title: string;
   url: string;
   orderIndex: number;
@@ -132,6 +136,7 @@ export interface CatalogResult {
   declaredTotal?: number;
   /** false = katalog prokazatelně není celý (selhala stránka, přerušeno, nesedí počet). */
   complete: boolean;
+  completeness?: "complete" | "incomplete" | "unverified";
   /** true = detekci zastavil uživatel. */
   aborted: boolean;
   warnings: string[];

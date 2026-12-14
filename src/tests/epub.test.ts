@@ -267,3 +267,20 @@ describe("EPUB – neúplná kniha a použitý překlad", () => {
     expect(notice).toMatch(/AI, Web\+/);
   });
 });
+
+describe("Indra: od načtení kapitoly po EPUB (syntetická odpověď)", () => {
+  it("otevřený EPUB obsahuje název a odstavce ve správném pořadí", async () => {
+    const { IndraParser } = await import("@/services/parser/indra");
+    class FixtureParser extends IndraParser {
+      protected async fetchHtml(): Promise<string> {
+        return `<h1 id="chapter-heading">Chapter 0: Prologue</h1><div id="chapter-content-text"><div class="td-reading-flow"><p data-order="2">${"Second paragraph of the story. ".repeat(8)}</p><p data-order="1">${"First paragraph of the story. ".repeat(8)}</p></div></div>`;
+      }
+    }
+    const chapter = await new FixtureParser().fetchChapter("https://indratranslations.com/book/chapter-0/");
+    const { zip } = await unzip(await buildEpub(project, [put(1, chapter.html, chapter.title)]));
+    const item = await zip.file("OEBPS/chapter-00001.xhtml")?.async("string");
+    expect(item).toBeTruthy();
+    expect(item).toContain("Chapter 0: Prologue");
+    expect(item!.indexOf("First paragraph")).toBeLessThan(item!.indexOf("Second paragraph"));
+  });
+});
