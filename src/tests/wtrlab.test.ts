@@ -342,12 +342,13 @@ describe("WTR-LAB – katalog", () => {
     expect(resolveTokens("50 %{ off")).toBe("50 %{ off");
   });
 
-  it("stránka neuvádí počet => úplnost jen podle souvislosti číslování, s upozorněním", async () => {
+  it("stránka neuvádí počet => souvislé číslování úplnost neověřuje", async () => {
     pages[NOVEL] = { data: novelPage(null) };
     chapterApi(40);
     const cat = await getParser(NOVEL).fetchCatalog(NOVEL);
     expect(cat.chapters).toHaveLength(40);
-    expect(cat.complete).toBe(true);
+    expect(cat.complete).toBe(false);
+    expect(cat.completeness).toBe("unverified");
     expect(cat.declaredTotal).toBeUndefined();
     expect(cat.warnings.join(" ")).toMatch(/neuvádí počet kapitol/);
   });
@@ -528,7 +529,8 @@ describe("obecný parser – jistota detekce katalogu", () => {
     expect(paged.warnings.join(" ")).toMatch(/více stránek/);
     pages[URL_] = { data: page("") };
     const single = await generic.fetchCatalog(URL_);
-    expect(single.complete).toBe(true);
+    expect(single.complete).toBe(false);
+    expect(single.completeness).toBe("unverified");
     expect(single.warnings.join(" ")).toMatch(/úplnost nelze ověřit/);
   });
 

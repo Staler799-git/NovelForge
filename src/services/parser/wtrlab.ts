@@ -605,7 +605,7 @@ export class WtrLabParser extends NovelParser {
     if (declared !== null && cov.max !== null && cov.max > declared) {
       warnings.push(`Seznam obsahuje kapitoly až do čísla ${cov.max}; stránka novely uvádí ${declared}.`);
     }
-    if (declared === null) warnings.push("Stránka novely neuvádí počet kapitol; úplnost se ověřila jen podle souvislosti číslování.");
+    if (declared === null) warnings.push("Stránka novely neuvádí počet kapitol; souvislost číslování nepotvrzuje úplnost katalogu.");
     if (fromPageOnly) warnings.push("Seznam kapitol pochází přímo ze stránky novely (datové rozhraní webu nebylo dostupné).");
 
     const chapters: ParserChapter[] = orders.map((n, i) => ({
@@ -615,7 +615,7 @@ export class WtrLabParser extends NovelParser {
       label: String(n),
     }));
     opts?.onProgress?.({ pagesLoaded: Math.max(1, index.batches), pagesTotal: Math.max(1, index.batches), chaptersFound: chapters.length });
-    return { chapters, pagesLoaded: Math.max(1, index.batches), declaredTotal: declared ?? undefined, complete: cov.complete, aborted: false, warnings };
+    return { chapters, pagesLoaded: Math.max(1, index.batches), declaredTotal: declared ?? undefined, complete: cov.complete && declared !== null, completeness: declared === null && cov.complete ? "unverified" : cov.complete ? "complete" : "incomplete", aborted: false, warnings };
   }
 
   /** Stav přihlášení (krátce se pamatuje, aby se neptal při každé kapitole). */

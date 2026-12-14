@@ -3,9 +3,10 @@ import type { TranslationModeInfo, ModeProbe, SessionState } from "./base";
 import type { NovelMetadata, ParserChapter, FetchOptions, CatalogResult } from "@/types";
 import { GenericNovelParser } from "./generic";
 import { WuxiaBoxParser } from "./wuxiabox";
+import { IndraParser } from "./indra";
 import { WtrLabParser } from "./wtrlab";
 
-const parsers: NovelParser[] = [new WuxiaBoxParser(), new WtrLabParser()];
+const parsers: NovelParser[] = [new WuxiaBoxParser(), new WtrLabParser(), new IndraParser()];
 
 export function registerParser(parser: NovelParser): void {
   parsers.push(parser);

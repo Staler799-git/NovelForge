@@ -16,6 +16,12 @@ type Step = "url" | "preview";
 
 const PAGE_SIZE = 200;
 
+export function catalogStatus(catalog: CatalogResult, uniqueCount: number): "complete" | "incomplete" | "unverified" {
+  if (catalog.aborted) return "incomplete";
+  if (catalog.declaredTotal != null && catalog.declaredTotal !== uniqueCount) return "incomplete";
+  return catalog.completeness ?? (catalog.complete ? "complete" : "incomplete");
+}
+
 export function NewDownload() {
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>("url");
@@ -88,7 +94,8 @@ export function NewDownload() {
     // řada (pokrývá celou knihu), uživatel může volbu změnit.
     const choice: VariantChoice = a.alternatives > 0 ? "plain" : "all";
     setVariant(choice);
-    setSelected(new Set(selectVariant(result.chapters, choice, a).chapters.filter((c) => !c.excluded).map((c) => c.url)));
+    const paid = new Set(result.chapters.filter((c) => c.access === "paid").map((c) => c.url));
+    setSelected(new Set(selectVariant(result.chapters, choice, a).chapters.filter((c) => !c.excluded && !paid.has(c.url)).map((c) => c.url)));
     setVisible(PAGE_SIZE);
     setRangeFrom("");
     setRangeTo("");
@@ -237,6 +244,7 @@ export function NewDownload() {
         description: meta.description,
         sourceUrl: meta.sourceUrl,
         sourceDomain: meta.sourceDomain,
+        sourceName: meta.sourceName,
         coverPath: finalCover,
         totalChapters: toInsert.length,
         downloadedChapters: 0,
@@ -340,7 +348,7 @@ export function NewDownload() {
               </div>
               <div className="flex-1 min-w-0 space-y-2">
                 <div className="text-white font-semibold leading-snug">{meta.title}</div>
-                <div className="text-xs text-white/50">Zdroj: {meta.sourceDomain ?? meta.sourceUrl}</div>
+                <div className="text-xs text-white/50">Zdroj: {meta.sourceName ?? meta.sourceDomain ?? meta.sourceUrl}</div>
                 {coverNote && <div className="text-xs text-amber-400">{coverNote}</div>}
                 <Button variant="ghost" onClick={pickCover}>
                   <ImageIcon size={16} /> Obálka z galerie
@@ -366,9 +374,12 @@ export function NewDownload() {
               </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Badge variant={catalog.complete ? "ok" : "warn"}>{catalog.complete ? "Katalog kompletní" : "Katalog NENÍ kompletní"}</Badge>
+              <Badge variant={catalogStatus(catalog, analysis.uniqueCount) === "complete" ? "ok" : "warn"}>{catalog.declaredTotal != null ? `${analysis.uniqueCount} z ${catalog.declaredTotal} kapitol nalezeno · ` : ""}{catalogStatus(catalog, analysis.uniqueCount) === "complete" ? "Katalog kompletní" : catalogStatus(catalog, analysis.uniqueCount) === "incomplete" ? "Katalog neúplný" : "Úplnost neověřena"}</Badge>
               <Badge variant="muted">Stránek katalogu: {catalog.pagesLoaded}</Badge>
             </div>
+            {allChapters.some((c) => c.access) && (
+              <p className="mt-3 text-xs text-white/60">Veřejně označených jako zdarma: {chapters.filter((c) => c.access === "free").length}; placených: {chapters.filter((c) => c.access === "paid").length}; s neznámým přístupem: {chapters.filter((c) => c.access === "unknown").length}. Přístup účtu není ověřen; placené kapitoly nejsou předvybrané.</p>
+            )}
             {catalog.warnings.length > 0 && (
               <ul className="mt-3 space-y-1 text-xs text-amber-400">
                 {catalog.warnings.map((w, i) => (
@@ -386,7 +397,7 @@ export function NewDownload() {
               </div>
             )}
             {gaps.reliable && gaps.missingCount === 0 && (
-              <div className="mt-3 text-xs text-green-400">Číslování {gaps.first}–{gaps.last} je souvislé, žádná kapitola nechybí.</div>
+              <div className="mt-3 text-xs text-green-400">Číslování v nalezeném rozsahu {gaps.first}–{gaps.last} je souvislé; úplnost celého katalogu tím není ověřena.</div>
             )}
           </Card>
 
@@ -502,7 +513,7 @@ export function NewDownload() {
                     }}
                   />
                   <span className="ml-3 w-10 text-right text-white/40 text-xs flex-shrink-0">{i + 1}.</span>
-                  <span className="ml-2 text-white text-sm truncate">{c.title}</span>
+                  <span className="ml-2 text-white text-sm truncate">{c.title}{c.access === "paid" ? " · Placená (přístup neověřen)" : c.access === "free" ? " · Zdarma" : c.access === "unknown" ? " · Přístup neověřen" : ""}</span>
                 </label>
               ))}
               {visible < chapters.length && (

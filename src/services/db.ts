@@ -81,6 +81,7 @@ function rowToProject(row: Record<string, unknown>): Project {
     description: row.description ? String(row.description) : undefined,
     sourceUrl: String(row.source_url),
     sourceDomain: row.source_domain ? String(row.source_domain) : undefined,
+    sourceName: row.source_name ? String(row.source_name) : undefined,
     coverPath: row.cover_path ? String(row.cover_path) : undefined,
     totalChapters: Number(row.total_chapters ?? 0),
     downloadedChapters: Number(row.downloaded_chapters ?? 0),
@@ -223,6 +224,7 @@ export class CapacitorDatabase implements Database {
     const pnames = new Set(pcols.map((c) => String(c.name ?? "")));
     if (pnames.size > 0) {
       const add: Array<[string, string]> = [
+        ["source_name", "TEXT"],
         ["translation_mode", "TEXT"],
         ["speed_mode", "TEXT"],
         ["wifi_only", "INTEGER NOT NULL DEFAULT 0"],
@@ -255,8 +257,8 @@ export class CapacitorDatabase implements Database {
       `INSERT INTO projects (id, title, author, language, description, source_url, source_domain,
         cover_path, total_chapters, downloaded_chapters, failed_chapters, last_downloaded_chapter,
         status, progress, created_at, updated_at, last_check_at, epub_path,
-        concurrent_requests, delay_ms, max_retries)
-       VALUES (${placeholders(21)})`,
+        concurrent_requests, delay_ms, max_retries, source_name)
+       VALUES (${placeholders(22)})`,
       [
         id,
         project.title,
@@ -279,6 +281,7 @@ export class CapacitorDatabase implements Database {
         s.concurrentRequests,
         s.delayMs,
         s.maxRetries,
+        project.sourceName ?? null,
       ]
     );
     // Novější nastavení (překlad, rychlost, podmínky) mají vlastní sloupce.
@@ -301,6 +304,7 @@ export class CapacitorDatabase implements Database {
     if (patch.description !== undefined) set("description", patch.description ?? null);
     if (patch.sourceUrl !== undefined) set("source_url", patch.sourceUrl);
     if (patch.sourceDomain !== undefined) set("source_domain", patch.sourceDomain ?? null);
+    if (patch.sourceName !== undefined) set("source_name", patch.sourceName ?? null);
     if (patch.coverPath !== undefined) set("cover_path", patch.coverPath ?? null);
     if (patch.totalChapters !== undefined) set("total_chapters", patch.totalChapters);
     if (patch.downloadedChapters !== undefined) set("downloaded_chapters", patch.downloadedChapters);
