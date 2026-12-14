@@ -230,6 +230,28 @@ describe("EPUB generator", () => {
     expect(out.size).toBe(bytes.length);
     expect((await unzip(bytes)).names[0]).toBe("mimetype");
   });
+
+  it("svazky mají vlastní soubory a identitu; zakódované nadpisy se v EPUBu opraví", async () => {
+    const first = await generateEpub({ ...project, title: "Test – Volume 1" },
+      [put(1, "<p>Body one.</p>", "Chapter 0 &#8211; Prologue")], undefined, undefined, undefined, undefined, { range: "1-1" });
+    const second = await generateEpub({ ...project, title: "Test – Volume 2" },
+      [put(2, "<p>Body two.</p>")], undefined, undefined, undefined, undefined, { range: "2-2" });
+
+    expect(first.path).not.toBe(second.path);
+    const firstBook = await unzip(base64ToBytes(binary[first.path]));
+    const secondBook = await unzip(base64ToBytes(binary[second.path]));
+    const firstOpf = await firstBook.text("OEBPS/content.opf");
+    const secondOpf = await secondBook.text("OEBPS/content.opf");
+    const uid = /<dc:identifier id="bookid">([^<]+)<\/dc:identifier>/;
+    expect(firstOpf).toContain("<dc:title>Test – Volume 1</dc:title>");
+    expect(secondOpf).toContain("<dc:title>Test – Volume 2</dc:title>");
+    expect(firstOpf.match(uid)?.[1]).toBeTruthy();
+    expect(firstOpf.match(uid)?.[1]).not.toBe(secondOpf.match(uid)?.[1]);
+    expect(await firstBook.text("OEBPS/nav.xhtml")).toContain("Chapter 0 – Prologue");
+    expect(await firstBook.text("OEBPS/chapter-00001.xhtml")).toContain("<h1>Chapter 0 – Prologue</h1>");
+    expect(await secondBook.text("OEBPS/chapter-00001.xhtml")).toContain("Body two.");
+  });
+
 });
 
 describe("EPUB – neúplná kniha a použitý překlad", () => {

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { parserInfo } from "@/services/parser/registry";
 import { useParams, useNavigate } from "react-router-dom";
 import { db } from "@/services/db";
-import { generateEpub, generateTxt, generateHtml, type EpubChapter } from "@/services/epub";
+import { generateEpub, generateTxt, generateHtml, type ExportedEpub } from "@/services/epub";
 import { preflight, type Preflight } from "@/services/preflight";
 import { pickCoverFromGallery, generatePlaceholderCover, readCover } from "@/services/cover";
 import { normalizeLanguage } from "@/services/parser/base";
@@ -13,9 +13,11 @@ import type { Project } from "@/types";
 import { Card, SectionTitle, Button, Input, Textarea, ProgressBar, Cover } from "@/components/ui";
 import { Image as ImageIcon, RotateCw, Share as ShareIcon, FileText, Download as DownloadIcon } from "lucide-react";
 
-type SplitMode = "single" | "chapters" | "range";
+type SplitMode = "single" | "chapters" | "range" | "sizes";
 
 type ChapterPick = { id: string; title: string; url: string; orderIndex: number; status: string; filePath?: string; checksum?: string; translationMode?: string };
+
+type ExportResult = Pick<ExportedEpub, "path" | "size"> & { chapterCount?: number; title: string };
 
 export function EpubExport() {
   const { id } = useParams<{ id: string }>();
@@ -34,10 +36,11 @@ export function EpubExport() {
   const [split, setSplit] = useState<SplitMode>("single");
   const [chapterCount, setChapterCount] = useState(50);
   const [customRange, setCustomRange] = useState("");
+  const [volumeSizes, setVolumeSizes] = useState("");
   const [format, setFormat] = useState<"epub" | "txt" | "html">("epub");
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [result, setResult] = useState<{ path: string; size: number; chapterCount?: number } | null>(null);
+  const [results, setResults] = useState<ExportResult[]>([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -103,7 +106,7 @@ export function EpubExport() {
     setGenerating(true);
     setError("");
     setNotice("");
-    setResult(null);
+    setResults([]);
     setProgress(5);
     try {
       const p = buildProject();
@@ -130,40 +133,48 @@ export function EpubExport() {
       }
 
       const pool = skipDuplicates ? dedupeByContent(downloaded) : downloaded;
-      const selected = selectChapters(pool, split, chapterCount, customRange);
-      if (selected.length === 0) {
-        setError("Zvolený rozsah neobsahuje žádnou staženou kapitolu.");
-        return;
-      }
+      const mode = format === "epub" ? split : "single";
+      const batches = selectVolumes(pool, mode, chapterCount, mode === "sizes" ? volumeSizes : customRange,
+        Math.max(...wanted.map((c) => c.orderIndex + 1)));
       setProgress(15);
 
-      let out;
       if (format === "epub") {
-        // Kniha se v metadatech i na úvodní stránce označí jako neúplná a uvede použitý překlad.
         const modes = parserInfo(p.sourceUrl).translationModes;
-        const used = [...new Set((selected as ChapterPick[]).map((c) => c.translationMode).filter((m): m is string => !!m))];
-        const translations = used.map((m) => modes.find((x) => x.id === m)?.label ?? m);
-        const res = await generateEpub(
-          p, selected, coverToUse, mimeToUse,
-          (done, total) => setProgress(15 + Math.round((done / total) * 75)),
-          { incomplete: downloaded.length < wanted.length ? { included: selected.length, total: wanted.length } : undefined, translations },
-        );
-        out = res;
         const notes: string[] = [];
         if (!coverToUse) notes.push("Kniha nemá obálku.");
-        if (res.missing.length) notes.push(`${res.missing.length} kapitol nemělo uložený text a v knize chybí (např. ${res.missing.slice(0, 3).join(", ")}).`);
-        if (downloaded.length < wanted.length) notes.push(`Kniha je neúplná: obsahuje jen stažené kapitoly (${downloaded.length} z ${wanted.length}). Je tak označená i v názvu a na úvodní stránce.`);
-        if (translations.length > 1) notes.push(`Kniha obsahuje kapitoly ve více překladech (${translations.join(", ")}) – formulace a názvy se mohou lišit.`);
-        if (res.suspicious.length) notes.push(`U ${res.suspicious.length} kapitol zůstal text připomínající reklamu nebo navigaci (např. ${res.suspicious.slice(0, 3).join(", ")}) – opravte je v detailu projektu.`);
-        setNotice(notes.join(" "));
-      } else if (format === "txt") {
-        out = await generateTxt(p, selected);
+        const total = batches.reduce((sum, batch) => sum + batch.chapters.length, 0);
+        let processed = 0;
+        for (const [index, batch] of batches.entries()) {
+          const volume = batch.range ? { range: batch.range } : undefined;
+          const exportedTitle = batches.length > 1 ? `${p.title} – Volume ${index + 1}`
+            : mode === "range" ? `${p.title} – ${batch.range}` : p.title;
+          const used = [...new Set(batch.chapters.map((c) => c.translationMode).filter((m): m is string => !!m))];
+          const translations = used.map((m) => modes.find((x) => x.id === m)?.label ?? m);
+          const expected = batch.expected ?? wanted.length;
+          // Counts by size refer to chapters available for export. Ranges refer to displayed list positions.
+          const incomplete = mode !== "sizes" && downloaded.length < wanted.length && batch.chapters.length < expected
+            ? { included: batch.chapters.length, total: expected }
+            : undefined;
+          const res = await generateEpub(
+            { ...p, title: exportedTitle }, batch.chapters, coverToUse, mimeToUse,
+            (done) => setProgress(15 + Math.round(((processed + done) / total) * 80)),
+            { incomplete, translations }, volume,
+          );
+          processed += batch.chapters.length;
+          const label = volume ? `Volume ${index + 1}: ` : "";
+          if (res.missing.length) notes.push(`${label}${res.missing.length} kapitol nemělo uložený text (např. ${res.missing.slice(0, 3).join(", ")}).`);
+          if (incomplete) notes.push(`${label}export obsahuje ${res.chapterCount} z ${expected} kapitol.`);
+          if (translations.length > 1) notes.push(`${label}obsahuje více překladů (${translations.join(", ")}).`);
+          if (res.suspicious.length) notes.push(`${label}u ${res.suspicious.length} kapitol zůstal text připomínající reklamu nebo navigaci.`);
+          setResults((previous) => [...previous, { ...res, title: exportedTitle }]);
+          setNotice(notes.join(" "));
+        }
       } else {
-        out = await generateHtml(p, selected);
+        const out = await (format === "txt" ? generateTxt : generateHtml)(p, pool);
+        setResults([{ ...out, title: p.title }]);
       }
       setProgress(100);
-      setResult(out);
-      await Haptics.impact({ style: ImpactStyle.Medium });
+      await Haptics.impact({ style: ImpactStyle.Medium }).catch(() => undefined);
     } catch (err: any) {
       setError(err?.message ?? "Export selhal.");
       setProgress(0);
@@ -172,12 +183,11 @@ export function EpubExport() {
     }
   };
 
-  const share = async () => {
-    if (!result) return;
+  const share = async (result: ExportResult) => {
     try {
       const uri = await Filesystem.getUri({ path: result.path, directory: Directory.Documents });
       await Share.share({
-        title: project!.title,
+        title: result.title,
         url: uri.uri,
         dialogTitle: "NovelForge – export",
       });
@@ -190,7 +200,6 @@ export function EpubExport() {
     <div className="p-4 space-y-5 max-w-[640px] mx-auto">
       <div className="flex items-center justify-between">
         <h1 className="text-[28px] font-bold tracking-tight text-white leading-tight">Export knihy</h1>
-        <p className="text-white/60 text-sm">Jediný EPUB obsahující všechny vybrané kapitoly.</p>
       </div>
 
       {project ? (
@@ -245,7 +254,7 @@ export function EpubExport() {
             <div className="space-y-3">
               <div className="flex items-center gap-3">
                 <input id="fmt-epub" type="radio" checked={format === "epub"} onChange={() => setFormat("epub")} className="text-pink-500" />
-                <label htmlFor="fmt-epub" className="text-white font-medium"><DownloadIcon size={16} className="mr-2" /> EPUB 3 (všechny kapitoly v jednom souboru)</label>
+                <label htmlFor="fmt-epub" className="text-white font-medium"><DownloadIcon size={16} className="mr-2" /> EPUB 3</label>
               </div>
               <div className="flex items-center gap-3">
                 <input id="fmt-txt" type="radio" checked={format === "txt"} onChange={() => setFormat("txt")} className="text-pink-500" />
@@ -275,14 +284,22 @@ export function EpubExport() {
                       </div>
                       <label className="flex items-center gap-2 cursor-pointer">
                         <input type="radio" checked={split === "range"} onChange={() => setSplit("range")} className="text-pink-500" />
-                        <span className="text-white">Vlastní rozsah (např. 1-50, 51-100)</span>
+                        <span className="text-white">Vlastní rozsahy · jeden EPUB na rozsah</span>
                       </label>
                       <div className="ml-6 flex items-center gap-2">
-                        <Input placeholder="1-100" value={customRange} onChange={(e) => setCustomRange(e.target.value)} className="w-32" />
+                        <Input aria-label="Vlastní rozsahy" placeholder="1-110, 111-218, 219-300" value={customRange} onChange={(e) => setCustomRange(e.target.value)} />
                       </div>
+                      {split === "range" && <p className="ml-6 text-white/50 text-xs">Použij pořadí položek ze seznamu kapitol. Prolog může být položka 1.</p>}
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" checked={split === "sizes"} onChange={() => setSplit("sizes")} className="text-pink-500" />
+                        <span className="text-white">Počty kapitol jednotlivých svazků</span>
+                      </label>
+                      {split === "sizes" && <div className="ml-6 space-y-1">
+                        <Input aria-label="Počty kapitol jednotlivých svazků" placeholder="110, 108, 82" value={volumeSizes} onChange={(e) => setVolumeSizes(e.target.value)} />
+                        <p className="text-white/50 text-xs">Počty se berou postupně ze stažených kapitol vybraných k exportu.</p>
+                      </div>}
                     </div>
                   </div>
-                  <p className="text-white/40 text-xs">NovelForge nerozděluje knihu na svazky bez vašeho výslovného souhlasu.</p>
                 </div>
               )}
             </div>
@@ -338,12 +355,13 @@ export function EpubExport() {
             </div>
           )}
 
-          {result && (
-            <Card>
+          {results.map((result) => (
+            <Card key={result.path}>
               <div className="p-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-white font-semibold break-all">{result.path.split("/").pop()}</div>
+                    <div className="text-white font-semibold break-all">{result.title}</div>
+                    <div className="text-white/50 text-xs break-all">{result.path.split("/").pop()}</div>
                     <div className="text-white/50 text-xs">
                       {result.chapterCount ? `${result.chapterCount} kapitol · ` : ""}
                       {result.size ? (result.size / 1024 / 1024).toFixed(2) + " MB" : ""}
@@ -351,12 +369,12 @@ export function EpubExport() {
                   </div>
                 </div>
                 <div className="mt-4 flex gap-3">
-                  <Button onClick={share} className="flex-1"><ShareIcon size={18} className="mr-2" /> Sdílet / otevřít ve čtečce</Button>
-                  <Button variant="ghost" onClick={() => navigate("/library")} className="flex-1">Hotovo</Button>
+                  <Button onClick={() => share(result)} className="flex-1"><ShareIcon size={18} className="mr-2" /> Sdílet / otevřít ve čtečce</Button>
                 </div>
               </div>
             </Card>
-          )}
+          ))}
+          {!generating && results.length > 0 && <Button variant="ghost" onClick={() => navigate("/library")}>Hotovo</Button>}
         </>
       ) : (
         <div className="h-60 flex flex-col items-center justify-center text-white/40">Načítá se projekt…</div>
@@ -384,20 +402,39 @@ export function dedupeByContent<T extends { checksum?: string; orderIndex: numbe
     });
 }
 
-function selectChapters(
-  all: ChapterPick[],
-  mode: SplitMode,
-  chapterCount: number,
-  customRange: string
-): EpubChapter[] {
-  if (mode === "single") return all as EpubChapter[];
-  if (mode === "chapters") return all.slice(0, chapterCount) as EpubChapter[];
-  if (mode === "range") {
-    const m = customRange.match(/(\d+)\s*-\s*(\d+)/);
-    if (!m) return all as EpubChapter[];
-    const from = Math.max(1, parseInt(m[1], 10));
-    const to = Math.min(all.length, parseInt(m[2], 10));
-    return all.filter((_, i) => i + 1 >= from && i + 1 <= to) as EpubChapter[];
-  }
-  return all as EpubChapter[];
+export function selectVolumes<T extends { orderIndex: number }>(
+  chapters: T[], mode: SplitMode, chapterCount: number, input: string, lastPosition: number,
+): { chapters: T[]; range?: string; expected?: number }[] {
+  const ordered = chapters.slice().sort((a, b) => a.orderIndex - b.orderIndex);
+  if (mode === "single") return [{ chapters: ordered }];
+  if (mode === "chapters") return [{ chapters: ordered.slice(0, chapterCount) }];
+
+  const used = new Set<number>();
+  let next = 0;
+  return input.split(",").map((part) => {
+    const value = part.trim();
+    if (mode === "sizes") {
+      const size = Number(value);
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(size) || size < 1 || size > ordered.length - next) {
+        throw new Error(`Neplatný počet kapitol pro svazek: ${value || "prázdná položka"}. Zbývá ${ordered.length - next} kapitol.`);
+      }
+      const selected = ordered.slice(next, next + size);
+      next += size;
+      return { chapters: selected, range: `count-${next - size + 1}-${next}` };
+    }
+
+    const match = /^(\d+)\s*[-–]\s*(\d+)$/.exec(value);
+    const from = Number(match?.[1]);
+    const to = Number(match?.[2]);
+    if (!match || from < 1 || to < from || to > lastPosition) {
+      throw new Error(`Neplatný rozsah: ${value || "prázdná položka"}. Použij pořadí položek 1 až ${lastPosition}.`);
+    }
+    for (let position = from; position <= to; position++) {
+      if (used.has(position)) throw new Error(`Rozsahy se překrývají u položky ${position}.`);
+      used.add(position);
+    }
+    const selected = ordered.filter((chapter) => chapter.orderIndex + 1 >= from && chapter.orderIndex + 1 <= to);
+    if (!selected.length) throw new Error(`Rozsah ${value} neobsahuje žádnou staženou kapitolu k exportu.`);
+    return { chapters: selected, range: `${from}-${to}`, expected: to - from + 1 };
+  });
 }
